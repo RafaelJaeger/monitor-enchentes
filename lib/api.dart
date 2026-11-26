@@ -19,7 +19,7 @@ abstract class Fonte {
   bool get demo;
   Future<List<Estacao>> estacoes();
   Future<List<Map<String, dynamic>>> historico(
-      String codigo, int dias, String intervalo);
+      String codigo, DateTime inicio, DateTime fim, String intervalo);
 }
 
 List<Estacao> lerEstacoes(Map<String, dynamic> corpo) {
@@ -87,11 +87,10 @@ class ApiReal implements Fonte {
 
   @override
   Future<List<Map<String, dynamic>>> historico(
-      String codigo, int dias, String intervalo) async {
-    final fim = agoraBrasilia();
+      String codigo, DateTime inicio, DateTime fim, String intervalo) async {
     final corpo = await _post(consultaHistorico, {
       'stationCode': codigo,
-      'startDate': formatoApi(fim.subtract(Duration(days: dias))),
+      'startDate': formatoApi(inicio),
       'endDate': formatoApi(fim),
       'interval': intervalo,
     });
@@ -118,7 +117,18 @@ class ApiDemo implements Fonte {
           'codigo': 'DEMO-$i',
           'name': {'general': nome},
           'timestamp': agora,
+          'limiares': {
+            'atencao': nivel + (status >= 1 ? -0.3 : 0.5),
+            'alerta': nivel + (status >= 2 ? -0.2 : 1.0),
+            'criticidade': nivel + (status >= 3 ? -0.1 : 1.5),
+          },
+          'risco_alagamento': {
+            'indicacao': status >= 2
+                ? 'Potencial risco de alagamento (exemplo fictício)'
+                : 'Sem indicação de risco (exemplo fictício)'
+          },
           'position': {
+            'municipio': 'Município fictício $i',
             'regiao': regiao,
             'bacia': 'Bacia fictícia',
             'latitude': lat,
@@ -161,16 +171,20 @@ class ApiDemo implements Fonte {
 
   @override
   Future<List<Map<String, dynamic>>> historico(
-      String codigo, int dias, String intervalo) async {
-    final fim = agoraBrasilia();
+      String codigo, DateTime inicio, DateTime fim, String intervalo) async {
+    final passo = fim.difference(inicio).inSeconds ~/ 47;
     return List.generate(48, (i) {
-      final t = fim.subtract(Duration(minutes: (47 - i) * dias * 30));
+      final t = inicio.add(Duration(seconds: i * passo));
       return {
         'ts': t.toIso8601String(),
         'codigo': codigo,
         'rio_nivel': 3 + sin(i / 7),
         'chuva_mm': max(0.0, 8 * sin(i / 5)),
         'temp_media': 19 + 4 * sin(i / 9),
+        'sens_termica': 18 + 4 * sin(i / 9),
+        'umid_rel': 75 + 10 * sin(i / 8),
+        'pres_atmos': 1013 + 3 * sin(i / 11),
+        'vento_vel_med': 10 + 4 * sin(i / 6),
       };
     });
   }

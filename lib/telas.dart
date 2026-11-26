@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'detalhe.dart';
 import 'models.dart';
+import 'notificacoes.dart';
 
 class Principal extends StatefulWidget {
   const Principal({super.key, required this.fonte, required this.prefs});
@@ -24,6 +25,8 @@ class _PrincipalState extends State<Principal> {
   int aba = 0;
   String busca = '';
   String? regiao;
+  String? municipio;
+  final avisados = <String>{};
   String tipo = 'Todas';
   DateTime? ultimaConsulta;
 
@@ -53,19 +56,37 @@ class _PrincipalState extends State<Principal> {
     }
   }
 
-  /// Aviso dentro do app (não é notificação do sistema).
-  void _avisarFavoritas() {
-    final n = estacoes
+  /// Notifica cada favorita uma vez por estado enquanto o app está aberto.
+  Future<void> _avisarFavoritas() async {
+    final alertas = estacoes
         .where((e) =>
             favoritas.contains(e.codigo) &&
             !e.atrasada &&
             e.estado != Estado.normal &&
             e.estado != Estado.semDado)
-        .length;
-    if (n > 0) {
+        .toList();
+    for (final e in alertas) {
+      final chave = '${e.codigo}:${e.estado.name}';
+      if (avisados.contains(chave)) continue;
+      final ok = await Notificacoes.mostrar(
+          e.codigo.hashCode & 0x7fffffff,
+          '${widget.fonte.demo ? '[FICTÍCIO] ' : ''}${e.estado.rotulo}: ${e.nome}',
+          'Alerta indicativo, não oficial. Consulte a Defesa Civil.');
+      if (ok) avisados.add(chave);
+    }
+    if (alertas.isNotEmpty && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('$n estação(ões) favorita(s) fora da normalidade. '
+          content: Text('${alertas.length} favorita(s) fora da normalidade. '
               'Consulte a Defesa Civil.')));
+    }
+  }
+
+  Future<void> testarNotificacao() async {
+    final ok = await Notificacoes.mostrar(
+        0, 'Notificação de TESTE', 'Teste local. Não é um alerta real.');
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Não foi possível notificar. Verifique a permissão.')));
     }
   }
 
@@ -74,6 +95,7 @@ class _PrincipalState extends State<Principal> {
       if (!favoritas.remove(codigo)) favoritas.add(codigo);
     });
     widget.prefs.setStringList('favoritas', favoritas.toList());
+    _avisarFavoritas();
   }
 
   void abrir(Estacao e) => Navigator.push(
@@ -82,9 +104,10 @@ class _PrincipalState extends State<Principal> {
           builder: (_) => Detalhe(estacao: e, fonte: widget.fonte)));
 
   List<Estacao> get filtradas => estacoes.where((e) {
-        final texto = '${e.nome} ${e.codigo}'.toLowerCase();
+        final texto = '${e.nome} ${e.codigo} ${e.municipio ?? ''}'.toLowerCase();
         return texto.contains(busca.toLowerCase()) &&
             (regiao == null || e.regiao == regiao) &&
+            (municipio == null || e.municipio == municipio) &&
             (tipo == 'Todas' ||
                 (tipo == 'Fluviométrica' && e.fluviometrica) ||
                 (tipo == 'Meteorológica' && e.meteorologica));
@@ -136,6 +159,8 @@ class _PrincipalState extends State<Principal> {
 
   Widget filtros() {
     final regioes = estacoes.map((e) => e.regiao).toSet().toList()..sort();
+    final municipios = estacoes.map((e) => e.municipio).whereType<String>().toSet().toList()
+      ..sort();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Column(children: [
@@ -145,6 +170,17 @@ class _PrincipalState extends State<Principal> {
               prefixIcon: Icon(Icons.search), labelText: 'Buscar estação'),
           onChanged: (v) => setState(() => busca = v),
         ),
+        if (municipios.isNotEmpty)
+          DropdownButton<String?>(
+            isExpanded: true,
+            value: municipios.contains(municipio) ? municipio : null,
+            items: [
+              const DropdownMenuItem(value: null, child: Text('Todos os municípios')),
+              for (final m in municipios)
+                DropdownMenuItem(value: m, child: Text(m)),
+            ],
+            onChanged: (v) => setState(() => municipio = v),
+          ),
         Row(children: [
           Expanded(
             child: DropdownButton<String?>(
@@ -215,7 +251,13 @@ class _PrincipalState extends State<Principal> {
         ],
       );
 
-  Widget sobre() => ListView(padding: const EdgeInsets.all(16), children: const [
+  Widget sobre() => ListView(padding: const EdgeInsets.all(16), children: [
+        FilledButton.icon(
+            onPressed: testarNotificacao,
+            icon: const Icon(Icons.notifications),
+            label: const Text('Enviar notificação de teste')),
+        const SizedBox(height: 16),
+        ...const [
         Text('Fonte dos dados',
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
         Text('Rede Hidrometeorológica, Defesa Civil do Rio Grande do Sul / '
@@ -225,10 +267,10 @@ class _PrincipalState extends State<Principal> {
         Text('Limites dos indicadores',
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
         Text('As cores refletem a classificação de inundação enviada pela fonte. '
-            'O app não define limiares. Os valores numéricos dos limiares não '
-            'são fornecidos pelas consultas usadas. A indicação de risco de '
-            'alagamento por nível e chuva depende de um backend que ainda não '
-            'está disponível. Leituras com mais de 20 minutos são marcadas como '
+            'O app não define limiares nem calcula risco: os valores e a '
+            'indicação de alagamento só aparecem se o serviço os enviar. '
+            'Notificações são locais e emitidas ao consultar os dados; não há '
+            'envio com o app fechado. Leituras com mais de 20 minutos são marcadas como '
             'atrasadas.'),
         SizedBox(height: 16),
         Text('Aviso',
@@ -236,6 +278,7 @@ class _PrincipalState extends State<Principal> {
         Text('Este aplicativo não é oficial nem garante previsão de enchentes. '
             'Não substitui os comunicados da Defesa Civil. Em emergência, '
             'ligue 199 (Defesa Civil) ou 193 (Bombeiros).'),
+        ],
       ]);
 
   @override

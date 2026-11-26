@@ -61,6 +61,18 @@ class Estacao {
   double? get latitude => numero(caminho(json, 'position.latitude'));
   double? get longitude => numero(caminho(json, 'position.longitude'));
 
+  /// Opcional: o filtro aparece somente se a fonte informar o município.
+  String? get municipio => caminho(json, 'position.municipio') as String?;
+
+  /// Contrato proposto ao backend (opcional). Não consta do resumo do guia.
+  /// "limiares": {"atencao": m, "alerta": m, "criticidade": m}
+  double? limiar(String nome) => numero(caminho(json, 'limiares.$nome'));
+
+  /// Contrato proposto: "risco_alagamento": {"indicacao": "texto"}.
+  /// O resultado vem pronto do serviço; o app não faz o cruzamento.
+  String? get risco =>
+      caminho(json, 'risco_alagamento.indicacao') as String?;
+
   bool get fluviometrica =>
       caminho(json, 'filter.relacao.tem_nivel_do_rio') == true;
   bool get meteorologica =>

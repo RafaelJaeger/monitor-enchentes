@@ -15,6 +15,16 @@ void main() {
     expect(e.atrasada, isTrue);
   });
 
+  test('limiares e risco ausentes não são inventados', () {
+    final e = Estacao({'codigo': 'X'});
+    expect(e.limiar('atencao'), isNull);
+    expect(e.risco, isNull);
+  });
+
+  test('resposta inválida gera erro tratado', () {
+    expect(() => lerEstacoes({}), throwsA(isA<ApiException>()));
+  });
+
   test('formato de data enviado à API', () {
     expect(formatoApi(DateTime(2026, 1, 2, 3, 4, 5)), '2026-01-02 03:04:05');
   });
